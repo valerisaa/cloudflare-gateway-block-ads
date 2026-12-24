@@ -2,15 +2,29 @@ name: Block ads update
 
 on:
   workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: "Simulate failure for testing"
+        required: false
+        default: false
+        type: boolean
+
   schedule:
     - cron: '0 0 * * *'
 
 jobs:
   block_ads_update:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Simulate failure
+        if: ${{ inputs.simulate_failure == true }}
+        run: |
+          echo "Intentional failure for testing"
+          exit 1
 
       - name: Run the script
         env:
@@ -20,3 +34,21 @@ jobs:
         run: |
           chmod +x block_ads.sh
           ./block_ads.sh
+
+      - name: Notify Telegram on failure
+        if: failure()
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          MSG="⚠️ Збій оновлення Cloudflare AdBlock"
+          MSG+=$'\n'"Репозиторій: ${GITHUB_REPOSITORY}"
+          MSG+=$'\n'"Гілка: ${GITHUB_REF_NAME}"
+          MSG+=$'\n'"Час: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+          MSG+=$'\n'"Лог: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+          curl --fail-with-body -sS -X POST \
+            "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHAT_ID}" \
+            --data-urlencode "text=${MSG}" \
+            > /dev/null
